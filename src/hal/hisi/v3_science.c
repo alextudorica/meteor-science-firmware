@@ -36,7 +36,7 @@ static v3_science_impl sdk;
 typedef struct {
     double lat, lon, switchDeg;
     double monoFromH, monoToH;      // UTC hours of a black-and-white window inside the night
-    int nightSatu, chromaQpOffset;
+    int nightSatu, chromaQpOffset, nightCcm;
     double sensorFps;               // ISP frame rate; trims VMAX so frames come at 40.000 ms
     unsigned int nightAGain, nightDGain, nightIspDGain, nightExp;
     unsigned int dayMaxExp, dayMaxDGain;
@@ -48,7 +48,7 @@ typedef struct {
 
 static sci_conf conf = {
     .lat = NAN, .lon = NAN, .switchDeg = -5.0, .sensorFps = NAN,
-    .monoFromH = NAN, .monoToH = NAN, .nightSatu = 0, .chromaQpOffset = 0,
+    .monoFromH = NAN, .monoToH = NAN, .nightSatu = 0, .chromaQpOffset = 0, .nightCcm = 1,
     // Night baseline: starting values from an IMX307 profile; tune per camera and site.
     .nightAGain = 22924, .nightDGain = 1024, .nightIspDGain = 2048, .nightExp = 39941,
     .dayMaxExp = 39970, .dayMaxDGain = 1024, .daySatu = 128,
@@ -182,6 +182,7 @@ static void sci_load_conf(void)
         else if (!strcmp(key, "day_satu")) conf.daySatu = (int)v;
         else if (!strcmp(key, "sensor_fps")) conf.sensorFps = v;
         else if (!strcmp(key, "night_satu")) conf.nightSatu = (int)v;
+        else if (!strcmp(key, "night_ccm")) conf.nightCcm = v != 0;
         else if (!strcmp(key, "dpc")) conf.dpcOn = (int)v;
         else if (!strcmp(key, "black_level")) conf.blackLevel = (int)v;
         else if (!strcmp(key, "pedestal")) conf.pedestal = (int)v;
@@ -192,9 +193,9 @@ static void sci_load_conf(void)
     fclose(f);
     if (!sciAllowCount)
         sci_log("no control_allow in %s: :%d serves loopback only\n", SCI_CONF, SCI_PORT);
-    sci_log("conf lat=%.4f lon=%.4f switch=%.1f night a=%u d=%u i=%u e=%u satu=%d chroma_qp=%+d mono %.2f-%.2f\n",
+    sci_log("conf lat=%.4f lon=%.4f switch=%.1f night a=%u d=%u i=%u e=%u satu=%d ccm=%d chroma_qp=%+d mono %.2f-%.2f\n",
         conf.lat, conf.lon, conf.switchDeg, conf.nightAGain, conf.nightDGain,
-        conf.nightIspDGain, conf.nightExp, conf.nightSatu, conf.chromaQpOffset,
+        conf.nightIspDGain, conf.nightExp, conf.nightSatu, conf.nightCcm, conf.chromaQpOffset,
         conf.monoFromH, conf.monoToH);
 }
 
@@ -409,14 +410,15 @@ static int sci_mono_window(void)
                                           : (h >= conf.monoFromH || h < conf.monoToH);
 }
 
-// Night baseline: fixed exposure and gains, unity WB, no colour. Day: auto
+// Night baseline: fixed exposure and gains, unity WB, colour matrix per
+// night_ccm (off keeps faint blue from being pushed below zero), no colour. Day: auto
 // exposure at the fixed frame rate, auto WB, normal saturation.
 static void sci_apply_mode(int toNight)
 {
     if (toNight) {
         sci_manual(conf.nightAGain, conf.nightDGain, conf.nightIspDGain, conf.nightExp);
         sci_wb(0, 256, 256, 256);
-        sci_ccm(1);
+        sci_ccm(conf.nightCcm);
         satuNow = sci_mono_window() ? 0 : conf.nightSatu;
         sci_satu(satuNow);
     } else {

@@ -85,6 +85,7 @@ The provided file streams H.264 at 1280x720 and 25 fps over RTSP on port 554, al
 | `night_ispdgain` | 2048 | Night ISP digital gain |
 | `night_exp` | 39941 | Night exposure [us] |
 | `night_satu` | 0 | Night saturation, 0 to 255 (0 = black and white) |
+| `night_ccm` | 1 | Colour matrix at night: 1 = on, 0 = bypassed. On the IMX291 tested, the matrix pushes faint blue below zero, where the gamma table clips it: the night sky came out with blue at 0.30 of green and half its pixels at zero; with 0, 0.75 and none |
 | `mono_from_utc`, `mono_to_utc` | unset | UTC hours (fractions allowed, may wrap past midnight) during which night saturation is 0 |
 | `day_max_exp` | 39970 | Longest automatic exposure by day [us]; the shortest is 30 us |
 | `day_max_dgain` | 1024 | Highest automatic sensor digital gain by day |
@@ -95,7 +96,7 @@ The provided file streams H.264 at 1280x720 and 25 fps over RTSP on port 554, al
 | `pedestal` | 240 | 12-bit sensor black level the gamma table starts at, 0 to 2048 |
 | `black_level` | unset | 12-bit black level written to the ISP black level attribute and reasserted; unset leaves the sensor default. Had no visible effect on the CV300 tested |
 
-The night defaults are IMX307 values used as a starting point; tune them for each camera and site. The night baseline sets manual exposure and gains, unity white balance (256/256/256), the colour matrix on and the night saturation. Day mode sets automatic exposure at a fixed frame rate, automatic white balance, the colour matrix on and the day saturation. A switch happens only when the sun crosses `switch_deg`, so settings sent over port 9600 hold until the next crossing.
+The night defaults are IMX307 values used as a starting point; tune them for each camera and site. The night baseline sets manual exposure and gains, unity white balance (256/256/256), the colour matrix per `night_ccm` and the night saturation. Day mode sets automatic exposure at a fixed frame rate, automatic white balance, the colour matrix on and the day saturation. A switch happens only when the sun crosses `switch_deg`, so settings sent over port 9600 hold until the next crossing.
 
 ## Using it with RMS
 
