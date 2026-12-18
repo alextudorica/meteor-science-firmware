@@ -22,12 +22,14 @@
 #include <unistd.h>
 
 #include "v3_science.h"
+#include "v3_science_gamma.h"
 #include "../../science.h"
 
 extern float v3_system_readtemp(void);
 
 #define SCI_CONF "/root/science/science.conf"
 #define SCI_PORT 9600
+#define SCI_RESP_MAX 4096
 #define ISP_DEV_ID 0
 #define VPSS_GRP_ID 0
 
@@ -255,12 +257,7 @@ static void sci_build_gamma(void)
 {
     int ped = conf.pedestal < 0 ? 0 : conf.pedestal > 2048 ? 2048 : conf.pedestal;
     if (ped == sciGammaPedestal) return;
-    for (int i = 0; i < V3_ISP_GAMMA_NODES; i++) {
-        double in = i * 4096.0 / (V3_ISP_GAMMA_NODES - 1);
-        double x = (in - ped) / (4096.0 - ped);
-        sciGammaTable[i] = (unsigned short)lround(4095.0 * sqrt(x < 0 ? 0 : x > 1 ? 1 : x));
-    }
-    sciGammaTable[V3_ISP_GAMMA_NODES - 1] = 4095;
+    sci_gamma_table(sciGammaTable, ped);
     sciGammaPedestal = ped;
 }
 
@@ -715,14 +712,14 @@ static void sci_command(char *line, char *resp, size_t len)
         arg_u32(tok, n, "-i", &i);
         arg_u32(tok, n, "-e", &e);
         r = sci_manual(a, d, i, e);
-        snprintf(resp, len, "manual a=%u d=%u i=%u e=%u: %s\n", a, d, i, e, r ? "FAIL" : "OK");
+        snprintf(resp, len, "manual a=%u d=%u i=%u e=%u: %s\n", a, d, i, e, r ? "ERROR" : "OK");
     } else if (!strcmp(c, "auto")) {
         unsigned int mn = 0, mx = 0, dg = 0;
         arg_u32(tok, n, "--min-exptime", &mn);
         arg_u32(tok, n, "--max-exptime", &mx);
         arg_u32(tok, n, "--max-dgain", &dg);
         r = sci_auto(mn, mx, dg);
-        snprintf(resp, len, "auto: %s\n", r ? "FAIL" : "OK");
+        snprintf(resp, len, "auto: %s\n", r ? "ERROR" : "OK");
     } else if (!strcmp(c, "wb")) {
         if (n >= 4)
             r = sci_wb(0, (unsigned short)atoi(tok[1]), (unsigned short)atoi(tok[2]), (unsigned short)atoi(tok[3]));
@@ -730,16 +727,16 @@ static void sci_command(char *line, char *resp, size_t len)
             r = sci_wb(1, 0, 0, 0);
         else
             r = sci_wb(0, 256, 256, 256);
-        snprintf(resp, len, "wb: %s\n", r ? "FAIL" : "OK");
+        snprintf(resp, len, "wb: %s\n", r ? "ERROR" : "OK");
     } else if (!strcmp(c, "satu") && n >= 2) {
         r = sci_satu(atoi(tok[1]));
-        snprintf(resp, len, "satu %s: %s\n", tok[1], r ? "FAIL" : "OK");
+        snprintf(resp, len, "satu %s: %s\n", tok[1], r ? "ERROR" : "OK");
     } else if (!strcmp(c, "fps") && n >= 2) {
         r = sci_fps(atof(tok[1]));
-        snprintf(resp, len, "fps %s: %s\n", tok[1], r ? "FAIL" : "OK");
+        snprintf(resp, len, "fps %s: %s\n", tok[1], r ? "ERROR" : "OK");
     } else if (!strcmp(c, "ccm") && n >= 2) {
         r = sci_ccm(!strcmp(tok[1], "on"));
-        snprintf(resp, len, "ccm %s: %s\n", tok[1], r ? "FAIL" : "OK");
+        snprintf(resp, len, "ccm %s: %s\n", tok[1], r ? "ERROR" : "OK");
     } else if (!strcmp(c, "dpc") && n >= 2) {
         conf.dpcOn = !strcmp(tok[1], "on");
         sci_enforce_modules();
@@ -752,7 +749,7 @@ static void sci_command(char *line, char *resp, size_t len)
         }
         r = sdk.fnGetBlackLevel ? sdk.fnGetBlackLevel(ISP_DEV_ID, &b) : -1;
         snprintf(resp, len, "blc %u %u %u %u (conf %d): %s\n", b.level[0], b.level[1],
-            b.level[2], b.level[3], conf.blackLevel, r ? "FAIL" : "OK");
+            b.level[2], b.level[3], conf.blackLevel, r ? "ERROR" : "OK");
     } else if (!strcmp(c, "pedestal") && n >= 2) {
         conf.pedestal = atoi(tok[1]);
         sci_enforce_gamma();
@@ -764,7 +761,7 @@ static void sci_command(char *line, char *resp, size_t len)
             r = sdk.fnSetModuleControl(ISP_DEV_ID, &m);
         }
         if (sdk.fnGetModuleControl) sdk.fnGetModuleControl(ISP_DEV_ID, &m);
-        snprintf(resp, len, "modctrl %#x (enforce %s): %s\n", m, enforceOn ? "on" : "off", r ? "FAIL" : "OK");
+        snprintf(resp, len, "modctrl %#x (enforce %s): %s\n", m, enforceOn ? "on" : "off", r ? "ERROR" : "OK");
     } else if (!strcmp(c, "enforce") && n >= 2) {
         enforceOn = !strcmp(tok[1], "on");
         if (enforceOn) sci_enforce_modules();
@@ -776,7 +773,7 @@ static void sci_command(char *line, char *resp, size_t len)
         if (!strcmp(tok[1], "set") && n >= 3) {
             struct timeval tv = { .tv_sec = (time_t)strtoll(tok[2], NULL, 10) };
             r = settimeofday(&tv, NULL);
-            snprintf(resp, len, "time set: %s\n", r ? "FAIL" : "OK");
+            snprintf(resp, len, "time set: %s\n", r ? "ERROR" : "OK");
         } else if (!strcmp(tok[1], "ntp")) {
             // Time sync is the camera's own chronyd (/etc/chrony.conf), not a control command.
             snprintf(resp, len, "time ntp: not supported, configure /etc/chrony.conf\n");
@@ -794,6 +791,29 @@ static void sci_command(char *line, char *resp, size_t len)
             execl("/sbin/reboot", "reboot", NULL);
             _exit(1);
         }
+    } else if (!strcmp(c, "gamma") && n >= 2 && !strcmp(tok[1], "decode")) {
+        // The decode table RMS asks for at capture start (response_table: auto):
+        // 256 relative linear values for codes 0..255, from the table the ISP holds.
+        static v3_isp_gamma g;
+        static double lin[256];
+        const unsigned short *t = sciGammaTable;
+        const char *kind = "chord";
+        sci_build_gamma();
+        if (sdk.fnGetGamma && !sdk.fnGetGamma(ISP_DEV_ID, &g) && g.enable &&
+            g.curve == V3_ISP_GAMMA_CUSTOM)
+            t = g.table;
+        else
+            kind = "chord_nominal";
+        sci_gamma_decode(t, lin);
+        size_t o = (size_t)snprintf(resp, len, "gamma_decode decode=%s nodes=%d", kind,
+            V3_ISP_GAMMA_NODES);
+        for (int k = 0; k < 256 && o + 12 < len; k++)
+            o += (size_t)snprintf(resp + o, len - o, " %.7f", lin[k]);
+        snprintf(resp + o, len - o, "\n");
+    } else if (!strcmp(c, "sysinfo")) {
+        snprintf(resp, len, "sysinfo soc=hi3516cv300 sensor=imx291 image=divinus-science "
+            "rev=%s pedestal=%d gamma_nodes=%d\n", GIT_REV, sciGammaPedestal,
+            V3_ISP_GAMMA_NODES);
     } else {
         // encode/osd/flip/mirror/colortone/cloud/autoreboot: fixed at startup on this build
         snprintf(resp, len, "%s: ignored (fixed in divinus.yaml / not applicable)\n", c);
@@ -839,10 +859,10 @@ static void *sci_server_thread(void *arg)
             if (memchr(line, '\n', got)) break;
         }
         line[got] = 0;
-        char *resp = malloc(2048);
+        char *resp = malloc(SCI_RESP_MAX);
         if (resp) {
             pthread_mutex_lock(&ispMtx);
-            sci_command(line, resp, 2048);
+            sci_command(line, resp, SCI_RESP_MAX);
             pthread_mutex_unlock(&ispMtx);
             send(c, resp, strlen(resp), MSG_NOSIGNAL);
             free(resp);

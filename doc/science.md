@@ -47,7 +47,7 @@ Use the OpenIPC musl toolchain for the CV300 (we built with `arm-openipc-linux-m
 make -C src CC=/path/to/arm-openipc-linux-musleabi-gcc OPT="-Os -s -DSDK_OFF32 -DSCIENCE"
 ```
 
-The result is `./divinus` (about 600 KB). `-DSCIENCE` enables science mode. `-DSDK_OFF32` was needed on the camera tested, with or without science mode: its vendor libraries were built against uClibc without large-file support and call `mmap()` with a 32-bit offset, which Divinus then treats as unsigned (MMZ addresses are above 2 GiB). Without it the ISP fails to start (`0xa01c8045`, statistics buffers cannot be mapped).
+The result is `./divinus` (about 600 KB). Keep `-Os`: a `-O3` build of the same source crashed at start on the camera tested. `-DSCIENCE` enables science mode. `-DSDK_OFF32` was needed on the camera tested, with or without science mode: its vendor libraries were built against uClibc without large-file support and call `mmap()` with a 32-bit offset, which Divinus then treats as unsigned (MMZ addresses are above 2 GiB). Without it the ISP fails to start (`0xa01c8045`, statistics buffers cannot be mapped).
 
 `src/hal/hisi/v3_science.h` declares the vendor structures science mode uses. `tools/science/abi_check.sh` compares their sizes, alignments, member offsets and module-control bits with the vendor headers at compile time; the vendor headers are not part of this repository (OpenIPC's `openhisilicon` repository has them under `kernel/include/hi3516cv300`):
 
@@ -106,7 +106,7 @@ Science mode needs the RMS `alpha2` branch, which reads the SEI frame times and 
 |-----|-------|-----|
 | `device` | `rtsp://<camera>:554/` (or a local relay) | The stream |
 | `gamma` | `0.5` | Matches the camera's gamma table |
-| `response_table` | `off` | Use the power law |
+| `response_table` | `auto` (`off` with a build that lacks `gamma decode`) | RMS asks the camera for its decode table at capture start and saves it with the night; `off` decodes with the power law |
 | `switch_camera_modes` | `false` | The camera switches day and night itself by sun altitude |
 | `ff_avepixel16`, `ff_stdpixel16` | `true` | Keep the 16-bit mean and standard deviation |
 | `catalog_mag_limit` | `6.0` on deep cameras | RMS versions with the per-FF recalibration coverage gate but without its fix of 19 November 2026 (prerelease commit adcd9a2a) reject the recalibration of a camera that detects many stars fainter than this limit, and GMN's trajectory correlator then skips its observations |
@@ -117,7 +117,7 @@ Leave the star detection, meteor detection and ML filter thresholds at their def
 
 One command per TCP connection: send a line ending in a newline (at most 511 bytes; the server waits up to 3 s), read the reply, and the server closes the connection. Commands are handled one at a time. The protocol has no authentication (RMS speaks it as is), so the server only answers addresses listed in `control_allow` in `science.conf` (IPv4 or CIDR, comma separated); without that line it serves loopback only. Refused connections are closed without a reply and logged at most once a minute. The sample `divinus.yaml` turns on RTSP and web authentication and limits the web API to the capture host; replace `CHANGE_ME` and `HOST_IP` before use. Keep the camera on a network only the capture host shares.
 
-`OK` or `FAIL` in a reply reflects the return code of the vendor call. Settings sent here are not saved and last until Divinus restarts; the maintenance thread reasserts the ISP module bypasses, black level, gamma and VPSS settings every 10 s.
+`OK` or `ERROR` in a reply reflects the return code of the vendor call (RMS treats a reply containing `ERROR` as a failed command). Settings sent here are not saved and last until Divinus restarts; the maintenance thread reasserts the ISP module bypasses, black level, gamma and VPSS settings every 10 s.
 
 | Command | Action | Reply |
 |---------|--------|-------|
@@ -134,6 +134,8 @@ One command per TCP connection: send a line ending in a newline (at most 511 byt
 | `blc set <n>` | Write and keep a 12-bit ISP black level | `blc <4 values> (conf <n>): OK` |
 | `blc get` | Read the ISP black level | as above |
 | `pedestal <n>` | Rebuild and apply the gamma table from black level `n` (clamped to 0-2048) | `pedestal <P>: OK` |
+| `gamma decode` | The decode table of the gamma curve the ISP holds: relative linear light for output codes 0 to 255. The ISP joins the 257 nodes with straight lines, so codes 0-16 are linear in light and the curve is a chord between every later pair of nodes; with the sky below code 16, decoding as code squared misreads faint stars by 0.1-0.5 mag, above it by 0.1 mag or less | `gamma_decode decode=chord nodes=257 <256 values>` (`chord_nominal` when the table could not be read back) |
+| `sysinfo` | Build and sensor identification, as `key=value` pairs | `sysinfo soc=hi3516cv300 sensor=imx291 image=divinus-science rev=<commit> pedestal=<P> gamma_nodes=257` |
 | `modctrl get` | Read the ISP module control word | `modctrl <hex> (enforce on): OK` |
 | `modctrl set <hex>` | Write the module control word as given | as above |
 | `enforce on` / `enforce off` | Whether the maintenance thread reasserts the module bypasses (off for experiments with `modctrl set`) | `enforce on: OK` |
