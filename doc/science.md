@@ -27,11 +27,28 @@ Setting the environment variable `SCI_VPSS_NR` before starting Divinus leaves VP
 
 ## Status
 
-Experimental, for testing. It runs on one camera (an IMX291 50H20L on a Raspberry Pi 5 capture host with RMS `alpha2`) since 7 November 2026.
+Experimental, for testing. It runs on one camera (an IMX291 50H20L with a 6 mm lens under a bright city sky, on a Raspberry Pi 5 capture host with RMS `alpha2`, at 1280x720) since 7 November 2026.
 
-- Frame timing works: the SEI frame interval is 40.000 ms with a spread of about 6 us through an RTSP relay, and RMS `alpha2` reads every frame.
-- Until 22 November the sensor black level was not removed (the CV300 ISP ignores its black level attribute on this path), so the night sky sat at about 62 of 255 and faint signal was quantised away. `pedestal` fixes this. Detection performance against stock firmware is being measured; a side-by-side test with a stock camera on the same sky is planned.
-- Known open points: hot pixels (static defect correction is not set up yet), the night gains are a starting point taken from an IMX307 profile, native 1080p has not been tried on this setup, and the right bitrate is still being measured (see `divinus.yaml`).
+What works:
+
+- Frame timing: the SEI frame interval is 40.000 ms with a spread of about 6 us through an RTSP relay, and RMS `alpha2` reads every frame. The absolute time is as good as the capture host's clock, which the camera's chronyd follows to a few microseconds.
+- Astrometry: on a clear night RMS finds a median of 42 stars per FF file (97% of FF files reach its 20-star minimum) and recalibrates nearly every FF file that holds a meteor (43 of 43 and 46 of 48 on the two nights checked).
+- Bright meteors: of the Global Meteor Network trajectories brighter than absolute magnitude -2 that crossed the camera's field of view, it detected 9 of 10.
+
+What it costs, measured on this camera before and after the change with RMS's default thresholds (`k1 3.5`, `j1 12`):
+
+- Faint meteors are lost. Of the network trajectories that crossed its field of view, the camera detected 134 of 258 (52%) on 25 nights with stock firmware and 30 of 171 (18%) on 10 nights with science mode; for trajectories fainter than magnitude 0 the figures are 39 of 109 and 2 of 73. The nights are not weather-matched.
+- The reason is the detection threshold, not the stream: without noise reduction the frame-to-frame noise is 1.7 DN on a 17 DN sky (analogue gain 22924) and 3.6 DN on a 27 DN sky (gain 62564), and RMS's threshold `k1 * noise + j1` then sits at 9.9 and 6.8 times the noise, against about 5 on stock video, because `j1` is a fixed number of codes. Re-running one clear night offline with `j1 8` raised the detected network meteors from 5 to 7 of 15, and `j1 4` to 8.
+- Stock firmware finds about three times as many stars per FF file (130 to 150), with its noise reduction and sharpening.
+
+Findings on this ISP path:
+
+- Until 22 November the sensor black level was not removed (the CV300 ISP ignores its black level attribute here), so the night sky sat at about 62 of 255 and faint signal was quantised away. `pedestal` fixes this.
+- Only the analogue gain acts at night: the sensor digital gain stays at 1024 whatever is sent, the ISP digital gain has no visible effect, and the analogue gain tops out at 62564. Going from 22924 to 62564 lowered the detection threshold by about 0.3 mag in light, and bright meteors saturate 2.7 times sooner.
+- The colour matrix clips faint blue to zero at night (see `night_ccm`).
+- A `-O3` build crashes at start; build with `-Os` (see Building).
+
+Open points: no raw frame dump yet, so the sensor's read noise, gain and hot pixels have not been measured (static defect correction is not set up); native 1080p has not been tried on this setup; settings sent over port 9600 do not persist; `gamma decode` and `sysinfo` are new and have not run on a camera yet.
 
 Please report what you see (camera, sensor, firmware, RMS version, stars and meteors per night against a stock camera) in the issues.
 

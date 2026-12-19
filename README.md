@@ -7,9 +7,10 @@ A science mode for meteor cameras built on a Hi3516CV300 SoC with a Sony IMX291 
 - a gamma 0.5 curve starting at the sensor black level, so faint signal keeps its levels
 - a per-frame RMSP v5 SEI record with capture time, exposure, gains, white balance and encoder QP, as read by the `alpha2` branch of [RMS](https://github.com/CroatianMeteorNetwork/RMS)
 - a text control server on TCP 9600 (exposure, gains, white balance, clock), limited to listed clients
+- the camera reports the response curve it really applies (`gamma decode`), which RMS `alpha2` uses instead of an assumed power law
 - day and night switching by sun altitude on the camera itself
 
-**Status: experimental, for testing.** See the status section of the documentation for what has been measured and what is open.
+**Status: experimental, for testing.** On the one camera measured it keeps timing, astrometry and the bright meteors, and detects far fewer faint meteors than stock firmware with RMS's default thresholds. See the status section of the documentation for the numbers and what is open.
 
 ## Documentation
 
