@@ -33,6 +33,7 @@ What works:
 
 - Frame timing: the SEI frame interval is 40.000 ms with a spread of about 6 us through an RTSP relay, and RMS `alpha2` reads every frame. The absolute time is as good as the capture host's clock, which the camera's chronyd follows to a few microseconds.
 - Astrometry: on a clear night RMS finds a median of 42 stars per FF file (97% of FF files reach its 20-star minimum) and recalibrates nearly every FF file that holds a meteor (43 of 43 and 46 of 48 on the two nights checked).
+- Response curve: `gamma decode` returns the table read back from the ISP, identical to the one `tools/science/gamma_decode_test.sh` computes, and RMS `alpha2` fetches it (on the test camera since 19 December 2026; its effect on photometry has not been measured yet).
 - Bright meteors: of the Global Meteor Network trajectories brighter than absolute magnitude -2 that crossed the camera's field of view, it detected 9 of 10.
 
 What it costs, measured on this camera before and after the change with RMS's default thresholds (`k1 3.5`, `j1 12`):
@@ -48,7 +49,7 @@ Findings on this ISP path:
 - The colour matrix clips faint blue to zero at night (see `night_ccm`).
 - A `-O3` build crashes at start; build with `-Os` (see Building).
 
-Open points: no raw frame dump yet, so the sensor's read noise, gain and hot pixels have not been measured (static defect correction is not set up); native 1080p has not been tried on this setup; settings sent over port 9600 do not persist; `gamma decode` and `sysinfo` are new and have not run on a camera yet.
+Open points: no raw frame dump yet, so the sensor's read noise, gain and hot pixels have not been measured (static defect correction is not set up); native 1080p has not been tried on this setup; settings sent over port 9600 do not persist.
 
 Please report what you see (camera, sensor, firmware, RMS version, stars and meteors per night against a stock camera) in the issues.
 
